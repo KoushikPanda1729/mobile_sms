@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-build-only (Android merges src/debug/res into debug builds, never
+  release): allows plain http:// so the app can reach the local dev backend
+  (10.0.2.2 on the emulator, a LAN IP on a physical device). The backend has
+  no HTTPS cert for local development, so this is the standard Flutter
+  workaround rather than a production security relaxation.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

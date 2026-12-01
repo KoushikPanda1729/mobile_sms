@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Debug-build-only (merged with src/main's manifest, never part of a
+      release build): points the app at network_security_config.xml, which
+      allows plain http:// so the app can reach the local dev backend.
+    -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>
