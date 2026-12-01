@@ -86,61 +86,78 @@ class LiveTodayCard extends StatelessWidget {
       wholeClass: false,
       builder: (context, data, error, updated) {
         final e = data == null || data.isEmpty ? null : data.first;
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.black12)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        final status = e?.status ?? 'NONE';
+        final c = _color[status]!;
+        const icons = {'PRESENT': Icons.check_rounded, 'LATE': Icons.schedule_rounded, 'ABSENT': Icons.close_rounded, 'LEAVE': Icons.beach_access_outlined, 'HALF_DAY': Icons.timelapse_rounded, 'HOLIDAY': Icons.celebration_outlined, 'NONE': Icons.hourglass_empty_rounded};
+        final now = DateTime.now();
+        const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        Widget time(String label, String value, {bool live = false}) => Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle)),
-                  const SizedBox(width: 6),
-                  const Expanded(child: Text('Today · Live', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
-                  if (e != null) _pill(e.status),
+                  Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: Color(0xFF8A90A2))),
+                  const SizedBox(height: 3),
+                  Row(children: [
+                    if (live) Container(width: 8, height: 8, margin: const EdgeInsets.only(right: 6), decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle)),
+                    Flexible(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+                  ]),
                 ],
               ),
-              const SizedBox(height: 12),
-              if (e == null && error != null)
-                Text('Could not load: $error', style: const TextStyle(color: Colors.black54, fontSize: 12))
-              else if (e == null)
-                const SizedBox(height: 20, child: Center(child: LinearProgressIndicator()))
-              else
-                Row(
+            );
+        return Container(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE4E7EF)), boxShadow: const [BoxShadow(color: Color(0x0D1B2133), blurRadius: 10, offset: Offset(0, 3))]),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
                   children: [
-                    Expanded(child: _timeBox(Icons.login, 'Check-in', e.checkIn ?? '-')),
-                    const SizedBox(width: 10),
-                    Expanded(child: _timeBox(Icons.logout, 'Check-out', e.checkOut ?? (e.inSchool ? 'Still in school' : '-'))),
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(color: c.withValues(alpha: 0.12), shape: BoxShape.circle),
+                      child: Icon(icons[status], color: c, size: 26),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_label[status]!, style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 19, height: 1.1)),
+                          const SizedBox(height: 3),
+                          Text('Today · ${wd[now.weekday - 1]}, ${now.day} ${mo[now.month - 1]}', style: const TextStyle(color: Color(0xFF6B7285), fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                    if (e?.method != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(color: const Color(0xFFF4F5FA), borderRadius: BorderRadius.circular(20)),
+                        child: Text(_methodLabel[e!.method] ?? e.method!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF6B7285))),
+                      ),
                   ],
                 ),
-              if (e != null && e.method != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Marked by ${_methodLabel[e.method] ?? e.method}', style: const TextStyle(fontSize: 11, color: Colors.black54))),
-              if (updated != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Updated ${_clock(updated)}', style: const TextStyle(fontSize: 10.5, color: Colors.black38))),
+              ),
+              const Divider(height: 1, color: Color(0xFFE4E7EF)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: e == null && error != null
+                    ? Text('Could not load: $error', style: const TextStyle(color: Colors.black54, fontSize: 12))
+                    : e == null
+                        ? const SizedBox(height: 18, child: Center(child: LinearProgressIndicator()))
+                        : Row(children: [
+                            time('CHECK-IN', e.checkIn ?? '--:--'),
+                            Container(width: 1, height: 32, color: const Color(0xFFE4E7EF), margin: const EdgeInsets.only(right: 14)),
+                            time('CHECK-OUT', e.checkOut ?? (e.inSchool ? 'In school' : '--:--'), live: e.checkOut == null && e.inSchool),
+                          ]),
+              ),
             ],
           ),
         );
       },
     );
   }
-
-  Widget _timeBox(IconData icon, String label, String value) => Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: const Color(0xFFF4F5FA), borderRadius: BorderRadius.circular(12)),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: const Color(0xFF4F46E5)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(fontSize: 10.5, color: Colors.black54)),
-                  Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
 }
 
 /// Teacher: today's attendance of the whole class — counts on top, one row per student.

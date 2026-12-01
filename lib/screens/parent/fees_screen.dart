@@ -190,9 +190,7 @@ class _FeeCard extends StatelessWidget {
     final color = _statusColor(record.status);
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      elevation: 1.2,
-      shadowColor: Colors.black26,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE4E7EF))),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () => _openDetails(context),

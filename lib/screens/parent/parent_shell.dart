@@ -1,3 +1,6 @@
+import '../../widgets/app_bottom_bar.dart';
+import '../../widgets/home_parts.dart';
+import '../change_password_dialog.dart';
 import '../../data/session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +9,6 @@ import '../../data/mock_data.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
 import '../../widgets/live_attendance.dart';
-import '../../widgets/notice_card.dart';
 import 'exams_screen.dart';
 import 'fees_screen.dart';
 import 'report_card_screen.dart';
@@ -32,47 +34,50 @@ class _ParentShellState extends ConsumerState<ParentShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          _ParentHomeTab(userName: user?.name ?? 'Parent'),
+          _ParentHomeTab(userName: user?.name ?? 'Parent', onOpenTab: (i) => setState(() => _index = i)),
           const _ParentAttendanceTab(),
           const _ParentHomeworkTab(),
           const _ParentNoticesTab(),
           _ParentProfileTab(userName: user?.name ?? 'Parent'),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available), label: 'Attendance'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book), label: 'Homework'),
-          NavigationDestination(icon: Icon(Icons.campaign_outlined), selectedIcon: Icon(Icons.campaign), label: 'Notices'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
-        ],
-      ),
+      bottomNavigationBar: AppBottomBar(index: _index, onChanged: (i) => setState(() => _index = i)),
     );
   }
 }
 
-const _billColors = {
-  'Paid': Color(0xFF2E7D32),
-  'Due': Color(0xFFEF6C00),
-  'Overdue': Color(0xFFC62828),
-  'Partial': Color(0xFF1565C0),
-};
-
 class _ParentHomeTab extends ConsumerWidget {
   final String userName;
-  const _ParentHomeTab({required this.userName});
+  final void Function(int tab) onOpenTab; // 1 = Attendance, 2 = Homework, 3 = Notices
+  const _ParentHomeTab({required this.userName, required this.onOpenTab});
 
   void _open(BuildContext context, Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+
+  Widget _shortcut(IconData icon, String label, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: flatCard(),
+          child: Row(children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: const Color(0xFF4F46E5).withValues(alpha: 0.09), borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: const Color(0xFF4F46E5), size: 19),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
+            const Icon(Icons.chevron_right, size: 18, color: Colors.black26),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final attendance = ref.watch(attendanceProvider);
     final homework = ref.watch(homeworkProvider).where((h) => h.published).toList();
     final notices = ref.watch(noticeProvider);
-    final scheme = Theme.of(context).colorScheme;
     final child = kMyChild;
 
     final presentCount = attendance.where((d) => d.presentRollNos.contains(child.rollNo)).length;
@@ -81,348 +86,147 @@ class _ParentHomeTab extends ConsumerWidget {
     final obtained = marks.fold<int>(0, (s, m) => s + m.marks);
     final full = marks.fold<int>(0, (s, m) => s + m.maxMarks);
     final resultPct = full == 0 ? null : ((obtained / full) * 100).round();
-    final totalDue = kFeeRecords.fold<int>(0, (s, r) => s + r.due);
     final nextExam = (kExamRoutine.where((r) => parseDMY(r.date).isAfter(DateTime.now())).toList()..sort((a, b) => parseDMY(a.date).compareTo(parseDMY(b.date)))).firstOrNull;
-    final initials = child.name.trim().split(RegExp(r'\s+')).map((p) => p[0]).take(2).join().toUpperCase();
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    String when(DateTime d) {
+      final days = d.difference(today).inDays;
+      return days == 0 ? 'Today' : days == 1 ? 'Tomorrow' : days < 0 ? 'Overdue' : '${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}';
+    }
+
+    final hwDue = homework.where((h) => !parseDMY(h.dueOn).isBefore(today)).toList()..sort((a, b) => parseDMY(a.dueOn).compareTo(parseDMY(b.dueOn)));
+    final unpaid = kFeeRecords.where((r) => r.due > 0).toList();
+    const red = Color(0xFFC62828);
+    Widget row(String title, String right, {VoidCallback? onTap, Color? rightColor, String? sub}) => InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                      if (sub != null && sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: inkMuted, fontSize: 12.5)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(right, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: rightColor ?? inkMuted)),
+              ],
+            ),
+          ),
+        );
+    Widget group(List<Widget> rows) => Container(
+          decoration: flatCard(),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [for (var i = 0; i < rows.length; i++) ...[if (i > 0) const Divider(height: 1, color: hairline), rows[i]]]),
+        );
+    Widget title(String t, {String? trailing, VoidCallback? onTap}) => Padding(padding: const EdgeInsets.fromLTRB(2, 22, 2, 8), child: sectionHeader(t, trailing: trailing, onTap: onTap));
 
     return ListView(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.only(bottom: 28),
       children: [
-        // Student banner with the three numbers a parent looks at first.
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [scheme.primary, const Color(0xFF7C3AED)]),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 2)),
-                    child: CircleAvatar(radius: 28, backgroundColor: Colors.white.withValues(alpha: 0.22), child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18))),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Welcome back', style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12)),
-                        Text(child.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19, height: 1.15)),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            _bannerChip('${child.className} - ${child.section}'),
-                            _bannerChip('Roll ${child.rollNo}'),
-                            _bannerChip(child.admissionNo),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(child: _bannerStat(Icons.event_available_outlined, 'Attendance', attendancePct == null ? '-' : '$attendancePct%')),
-                  const SizedBox(width: 10),
-                  Expanded(child: _bannerStat(Icons.account_balance_wallet_outlined, 'Fees due', '₹ $totalDue')),
-                  const SizedBox(width: 10),
-                  Expanded(child: _bannerStat(Icons.workspace_premium_outlined, 'Latest result', resultPct == null ? '-' : '$resultPct%')),
-                ],
-              ),
-            ],
-          ),
+        homeBanner(
+          context,
+          initials: child.name.trim().split(RegExp(r'\s+')).map((p) => p[0]).take(2).join().toUpperCase(),
+          hello: 'Parent',
+          name: child.name,
+          chips: ['${child.className} - ${child.section}', 'Roll ${child.rollNo}', child.admissionNo],
+          stats: [
+            bannerStat(Icons.event_available_outlined, 'Attendance', attendancePct == null ? '-' : '$attendancePct%', tone: 1, onTap: () => onOpenTab(1)),
+            bannerStat(Icons.account_balance_wallet_outlined, 'Fees due', '₹ ${unpaid.fold<int>(0, (a, r) => a + r.due)}', tone: 2, onTap: () => _open(context, const FeesScreen())),
+            bannerStat(Icons.workspace_premium_outlined, 'Latest result', resultPct == null ? '-' : '$resultPct%', tone: 0, onTap: () => _open(context, ReportCardScreen(student: child))),
+            bannerStat(Icons.edit_note_rounded, 'Homework due', '${hwDue.length}', tone: 3, onTap: () => onOpenTab(2)),
+          ],
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const LiveTodayCard(),
-              const SizedBox(height: 18),
-              // Quick actions.
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _action(context, Icons.schedule_outlined, 'Timetable', const Color(0xFF1E88E5), () => _open(context, const TimetableScreen())),
-                  _action(context, Icons.description_outlined, 'Exams', const Color(0xFFEF6C00), () => _open(context, const ExamsScreen())),
-                  _action(context, Icons.assignment_outlined, 'Report card', const Color(0xFF8E24AA), () => _open(context, ReportCardScreen(student: child))),
-                  _action(context, Icons.receipt_long_outlined, 'Fees', const Color(0xFF2E7D32), () => _open(context, const FeesScreen())),
-                ],
-              ),
-              const SizedBox(height: 22),
+        const LiveTodayCard(),
 
-              // All bills (the whole section is left out when the student has none).
-              if (kFeeRecords.isNotEmpty) ...[
-                _sectionHeader('Fees & bills', trailing: totalDue > 0 ? 'Due ₹ $totalDue' : 'All paid', trailingColor: totalDue > 0 ? const Color(0xFFC62828) : const Color(0xFF2E7D32), onTap: () => _open(context, const FeesScreen())),
-                const SizedBox(height: 8),
-                for (final r in kFeeRecords) ...[
-                  _BillTile(record: r, onTap: () => _open(context, const FeesScreen())),
-                  const SizedBox(height: 8),
-                ],
-              ],
+        () {
+          // What needs attention, soonest first: unpaid fees, the next exam, homework. Each has a type icon and a due chip.
+          final items = <({DateTime date, Widget tile})>[];
+          Widget tile(IconData icon, Color color, String title, String sub, String chip, Color chipColor, VoidCallback onTap, {bool bold = false}) => InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+                        child: Icon(icon, color: color, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                            const SizedBox(height: 1),
+                            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: inkMuted, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(color: chipColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                        child: Text(chip, style: TextStyle(color: chipColor, fontSize: 12, fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+          Color urgency(DateTime d) {
+            final days = d.difference(today).inDays;
+            return days <= 1 ? const Color(0xFFD97706) : const Color(0xFF6B7285);
+          }
+          for (final r in unpaid) {
+            final d = parseDMY(r.dueDate);
+            items.add((date: d, tile: tile(Icons.currency_rupee_rounded, const Color(0xFFE0356A), 'Pay fees', '${r.title} · due ${when(d)}', '₹ ${r.due}', red, () => _open(context, const FeesScreen()))));
+          }
+          if (nextExam != null) {
+            final d = parseDMY(nextExam.date);
+            items.add((date: d, tile: tile(Icons.event_note_rounded, const Color(0xFFF08A1C), '${nextExam.subject} exam', '${nextExam.examName} · ${nextExam.time}', when(d), urgency(d), () => _open(context, const ExamsScreen()))));
+          }
+          for (final h in hwDue) {
+            final d = parseDMY(h.dueOn);
+            items.add((date: d, tile: tile(Icons.edit_note_rounded, const Color(0xFF2F64E6), h.title, '${h.subject} homework', when(d), urgency(d), () => onOpenTab(2))));
+          }
+          if (items.isEmpty) return const SizedBox.shrink();
+          items.sort((a, b) => a.date.compareTo(b.date));
+          const max = 3;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            title('Needs attention', trailing: hwDue.isNotEmpty ? 'All homework' : null, onTap: () => onOpenTab(2)),
+            group([for (final i in items.take(max)) i.tile]),
+          ]);
+        }(),
 
-              // Result with a bar per subject.
-              if (marks.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _sectionHeader(kExamResultName.isEmpty ? 'Latest result' : 'Result · $kExamResultName', trailing: 'Report card', onTap: () => _open(context, ReportCardScreen(student: child))),
-                const SizedBox(height: 8),
-                _ResultCard(marks: marks, pct: resultPct ?? 0, obtained: obtained, full: full),
-              ],
+        if (notices.isNotEmpty) ...[
+          title('Latest notice', trailing: 'All', onTap: () => onOpenTab(3)),
+          group([row(notices.first.title, notices.first.date, sub: notices.first.message, onTap: () => onOpenTab(3))]),
+        ],
 
-              if (homework.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                _sectionHeader('Homework due', trailing: '${homework.length}'),
-                const SizedBox(height: 8),
-                for (final h in homework.take(3)) ...[
-                  _InfoTile(icon: Icons.menu_book_outlined, title: h.title, subtitle: h.subject, trailing: 'Due ${h.dueOn}'),
-                  const SizedBox(height: 8),
-                ],
-              ],
-
-              if (nextExam != null) ...[
-                const SizedBox(height: 14),
-                _sectionHeader('Upcoming exam'),
-                const SizedBox(height: 8),
-                _InfoTile(icon: Icons.event_note_outlined, title: '${nextExam.examName} · ${nextExam.subject}', subtitle: nextExam.time, trailing: nextExam.date),
-              ],
-
-              if (notices.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                _sectionHeader('Latest notice'),
-                const SizedBox(height: 8),
-                _InfoTile(icon: Icons.campaign_outlined, title: notices.first.title, subtitle: notices.first.message, trailing: notices.first.date),
-              ],
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Expanded(child: _shortcut(Icons.schedule_outlined, 'Timetable', () => _open(context, const TimetableScreen()))),
+            const SizedBox(width: 12),
+            Expanded(child: _shortcut(Icons.description_outlined, 'Exam routine', () => _open(context, const ExamsScreen()))),
+          ],
+        ),
             ],
           ),
         ),
       ],
-    );
-  }
-
-  Widget _bannerChip(String t) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(20)),
-        child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
-      );
-
-  Widget _bannerStat(IconData icon, String label, String value) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(14)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: Colors.white, size: 18),
-            const SizedBox(height: 8),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18))),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 10.5)),
-          ],
-        ),
-      );
-
-  Widget _action(BuildContext context, IconData icon, String label, Color color, VoidCallback onTap) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: SizedBox(
-          width: 76,
-          child: Column(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(16)),
-                child: Icon(icon, color: color, size: 24),
-              ),
-              const SizedBox(height: 6),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-            ],
-          ),
-        ),
-      );
-
-  Widget _sectionHeader(String title, {String? trailing, Color? trailingColor, VoidCallback? onTap}) => Row(
-        children: [
-          Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-          if (trailing != null)
-            InkWell(
-              onTap: onTap,
-              child: Text(trailing, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: trailingColor ?? const Color(0xFF4F46E5))),
-            ),
-        ],
-      );
-}
-
-/// One fee bill: what it is, when it is due, how much is paid, and what is left.
-class _BillTile extends StatelessWidget {
-  final FeeRecord record;
-  final VoidCallback onTap;
-  const _BillTile({required this.record, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _billColors[record.status] ?? Colors.black54;
-    final progress = record.amount == 0 ? 1.0 : (record.paid / record.amount).clamp(0.0, 1.0);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.black12)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(record.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                  child: Text(record.status, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text('Due ${record.dueDate}', style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: const Color(0xFFE9EBF3), valueColor: AlwaysStoppedAnimation(color)),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text('Paid ₹ ${record.paid} of ₹ ${record.amount}', style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
-                const Spacer(),
-                Text(record.due > 0 ? '₹ ${record.due} to pay' : 'Paid', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: record.due > 0 ? const Color(0xFFC62828) : const Color(0xFF2E7D32))),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Overall percentage plus one bar per subject, best subjects first.
-class _ResultCard extends StatelessWidget {
-  final List<SubjectMark> marks;
-  final int pct, obtained, full;
-  const _ResultCard({required this.marks, required this.pct, required this.obtained, required this.full});
-
-  Color _tone(int p) => p >= 75 ? const Color(0xFF2E7D32) : p >= 50 ? const Color(0xFFEF6C00) : const Color(0xFFC62828);
-
-  @override
-  Widget build(BuildContext context) {
-    final sorted = [...marks]..sort((a, b) => (b.marks * a.maxMarks).compareTo(a.marks * b.maxMarks));
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.black12)),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              SizedBox(
-                width: 62,
-                height: 62,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox(width: 62, height: 62, child: CircularProgressIndicator(value: pct / 100, strokeWidth: 7, backgroundColor: const Color(0xFFE9EBF3), valueColor: AlwaysStoppedAnimation(_tone(pct)))),
-                    Text('$pct%', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('$obtained / $full marks', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                    const SizedBox(height: 2),
-                    Text('Best: ${sorted.first.subject}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (final m in sorted) ...[
-            Row(
-              children: [
-                SizedBox(width: 92, child: Text(m.subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(value: m.maxMarks == 0 ? 0 : m.marks / m.maxMarks, minHeight: 8, backgroundColor: const Color(0xFFE9EBF3), valueColor: AlwaysStoppedAnimation(_tone(m.maxMarks == 0 ? 0 : (m.marks * 100 ~/ m.maxMarks)))),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(width: 52, child: Text('${m.marks}/${m.maxMarks}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700))),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String trailing;
-  const _InfoTile({required this.icon, required this.title, required this.subtitle, required this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.black12)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset('assets/notice_banner.jpg', fit: BoxFit.cover),
-                  Container(color: scheme.primary.withValues(alpha: 0.35)),
-                  Center(child: Icon(icon, size: 18, color: Colors.white)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(color: Colors.black54, fontSize: 12)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(trailing, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: scheme.primary)),
-        ],
-      ),
     );
   }
 }
@@ -440,7 +244,7 @@ class _StudentProfileCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8, offset: const Offset(0, 3))],
+        border: Border.all(color: const Color(0xFFE4E7EF)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,9 +408,7 @@ class _MonthRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: const Color(0xFFF6F7F5),
-      elevation: 1.5,
-      shadowColor: Colors.black26,
-      borderRadius: BorderRadius.circular(14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE4E7EF))),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
@@ -711,9 +513,7 @@ class AttendanceMonthDetail extends ConsumerWidget {
         children: [
           Material(
             color: Colors.white,
-            elevation: 2,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE4E7EF))),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -831,14 +631,44 @@ class _ParentHomeworkTabState extends ConsumerState<_ParentHomeworkTab> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(
-            children: [
-              Text('${allHomework.length} homework assigned', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-            ],
-          ),
-        ),
+        () {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
+          final todo = allHomework.where((h) => !parseDMY(h.dueOn).isBefore(today)).length;
+          final soon = allHomework.where((h) {
+            final d = parseDMY(h.dueOn).difference(today).inDays;
+            return d >= 0 && d <= 1;
+          }).length;
+          final past = allHomework.length - todo;
+          Widget tile(String label, int n, Color a, Color b) => Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [a, b]),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [BoxShadow(color: b.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 7), spreadRadius: -6)],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 24, height: 1)),
+                      const SizedBox(height: 4),
+                      Text(label, style: TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 12, fontWeight: FontWeight.w500)),
+                    ],
+                  ),
+                ),
+              );
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Row(children: [
+              tile('To do', todo, const Color(0xFF8A6BFF), const Color(0xFF5A3FE0)),
+              const SizedBox(width: 10),
+              tile('Due soon', soon, const Color(0xFFFFC247), const Color(0xFFF08A1C)),
+              const SizedBox(width: 10),
+              tile('Past', past, const Color(0xFF94A3B8), const Color(0xFF64748B)),
+            ]),
+          );
+        }(),
         SizedBox(
           height: 40,
           child: ListView.separated(
@@ -870,14 +700,23 @@ class _ParentHomeworkTabState extends ConsumerState<_ParentHomeworkTab> {
   }
 }
 
-String _dateGroupLabel(DateTime d) {
+const _subjectColors = [Color(0xFF4F46E5), Color(0xFF0EA5E9), Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFF8B5CF6), Color(0xFFEF4444)];
+Color _subjectColor(String subject) => _subjectColors[subject.codeUnits.fold<int>(0, (a, b) => a + b) % _subjectColors.length];
+
+/// Due today / tomorrow / in N days / past, with a colour that says how urgent it is.
+({String text, Color color}) _dueInfo(HomeworkItem h) {
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final that = DateTime(d.year, d.month, d.day);
-  final diff = today.difference(that).inDays;
-  if (diff == 0) return 'Today';
-  if (diff == 1) return 'Yesterday';
-  return formatDMY(d);
+  final days = parseDMY(h.dueOn).difference(DateTime(now.year, now.month, now.day)).inDays;
+  if (days < 0) return (text: 'Past due', color: Colors.black45);
+  if (days == 0) return (text: 'Due today', color: const Color(0xFFDC2626));
+  if (days == 1) return (text: 'Due tomorrow', color: const Color(0xFFD97706));
+  return (text: 'Due in $days days', color: const Color(0xFF059669));
+}
+
+/// "Due tomorrow" -> "Tomorrow", "Due in 3 days" -> "In 3 days", "Past due" stays.
+String _chipText(String t) {
+  final r = t.replaceFirst('Due in ', 'In ').replaceFirst('Due ', '');
+  return r.isEmpty ? r : r[0].toUpperCase() + r.substring(1);
 }
 
 class _HomeworkGroupedList extends StatelessWidget {
@@ -886,24 +725,19 @@ class _HomeworkGroupedList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = [...homework]..sort((a, b) => parseDMY(b.assignedOn).compareTo(parseDMY(a.assignedOn)));
-    final grouped = <String, List<HomeworkItem>>{};
-    for (final hw in sorted) {
-      grouped.putIfAbsent(_dateGroupLabel(parseDMY(hw.assignedOn)), () => []).add(hw);
-    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final todo = homework.where((h) => !parseDMY(h.dueOn).isBefore(today)).toList()..sort((a, b) => parseDMY(a.dueOn).compareTo(parseDMY(b.dueOn)));
+    final past = homework.where((h) => parseDMY(h.dueOn).isBefore(today)).toList()..sort((a, b) => parseDMY(b.dueOn).compareTo(parseDMY(a.dueOn)));
+    Widget header(String text, int n) => Padding(
+          padding: const EdgeInsets.fromLTRB(0, 14, 0, 8),
+          child: Text('$text · $n', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black54)),
+        );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       children: [
-        for (final entry in grouped.entries) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Text(entry.key, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Theme.of(context).colorScheme.primary)),
-          ),
-          for (final hw in entry.value) ...[
-            _HomeworkRow(homework: hw),
-            const SizedBox(height: 8),
-          ],
-        ],
+        if (todo.isNotEmpty) ...[header('To do', todo.length), for (final h in todo) _HomeworkRow(homework: h)],
+        if (past.isNotEmpty) ...[header('Past', past.length), for (final h in past) _HomeworkRow(homework: h)],
       ],
     );
   }
@@ -914,37 +748,58 @@ class _HomeworkRow extends StatelessWidget {
   const _HomeworkRow({required this.homework});
 
   void _openDetails(BuildContext context) {
+    final color = _subjectColor(homework.subject);
+    final due = _dueInfo(homework);
+    Widget chip(String t, Color c) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+          child: Text(t, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w700)),
+        );
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: DraggableScrollableSheet(
-          initialChildSize: 0.55,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (context, scrollController) => ListView(
-            controller: scrollController,
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(homework.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const SizedBox(height: 4),
-              Text('${homework.subject} · ${homework.teacher} · Due ${homework.dueOn}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-              const SizedBox(height: 16),
-              for (var q = 0; q < homework.questions.length; q++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${q + 1}.', style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary, fontSize: 14)),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(homework.questions[q], style: const TextStyle(fontSize: 14, height: 1.4))),
-                    ],
-                  ),
+      showDragHandle: true,
+      builder: (context) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (context, scrollController) => ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            Wrap(spacing: 8, runSpacing: 6, children: [chip(homework.subject, color), chip(due.text, due.color)]),
+            const SizedBox(height: 12),
+            Text(homework.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, height: 1.25)),
+            const SizedBox(height: 10),
+            Row(children: [
+              const Icon(Icons.person_outline, size: 16, color: Colors.black45),
+              const SizedBox(width: 6),
+              Text(homework.teacher, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+              const SizedBox(width: 16),
+              const Icon(Icons.event_outlined, size: 16, color: Colors.black45),
+              const SizedBox(width: 6),
+              Text('Given ${homework.assignedOn} · Due ${homework.dueOn}', style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            ]),
+            const SizedBox(height: 20),
+            Text(homework.questions.isEmpty ? 'Details' : 'What to do', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 10),
+            if (homework.questions.isEmpty)
+              const Text('Your teacher has not added any details. Ask in class.', style: TextStyle(color: Colors.black54, fontSize: 14)),
+            for (var q = 0; q < homework.questions.length; q++)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFF6F7F5), borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(radius: 12, backgroundColor: color.withValues(alpha: 0.15), child: Text('${q + 1}', style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12))),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(homework.questions[q], style: const TextStyle(fontSize: 14, height: 1.45))),
+                  ],
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -952,38 +807,50 @@ class _HomeworkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final done = parseDMY(homework.dueOn).isBefore(DateTime.now());
-    return Material(
-      color: const Color(0xFFFCE4E4),
-      borderRadius: BorderRadius.circular(14),
-      elevation: 1.5,
-      shadowColor: Colors.black26,
+    final color = _subjectColor(homework.subject);
+    final due = _dueInfo(homework);
+    final past = due.text == 'Past due';
+    final tone = past ? Colors.black38 : color;
+    final n = homework.questions.length;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE4E7EF)),
+        boxShadow: const [BoxShadow(color: Color(0x0D1B2133), blurRadius: 10, offset: Offset(0, 3))],
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openDetails(context),
-        borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              Icon(
-                done ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: done ? scheme.primary : Colors.black38,
-                size: 22,
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+                child: Text(homework.subject.characters.first.toUpperCase(), style: TextStyle(color: tone, fontWeight: FontWeight.w800, fontSize: 19)),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(homework.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    const SizedBox(height: 2),
-                    Text('${homework.subject} · Due ${homework.dueOn}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                    Text(homework.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, height: 1.25, color: past ? Colors.black54 : Colors.black87)),
+                    const SizedBox(height: 3),
+                    Text('${homework.subject} · ${n == 0 ? 'No details' : '$n ${n == 1 ? 'task' : 'tasks'}'}', style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7285))),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.chevron_right, size: 20, color: Colors.black38),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(color: due.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                child: Text(_chipText(due.text), style: TextStyle(color: due.color, fontSize: 11.5, fontWeight: FontWeight.w800)),
+              ),
             ],
           ),
         ),
@@ -992,21 +859,171 @@ class _HomeworkRow extends StatelessWidget {
   }
 }
 
-class _ParentNoticesTab extends ConsumerWidget {
+class _ParentNoticesTab extends ConsumerStatefulWidget {
   const _ParentNoticesTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notices = ref.watch(noticeProvider);
-    if (notices.isEmpty) {
-      return const Center(child: Text('No notices yet.'));
-    }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: buildNoticeMasonryColumns(notices),
+  ConsumerState<_ParentNoticesTab> createState() => _ParentNoticesTabState();
+}
+
+class _ParentNoticesTabState extends ConsumerState<_ParentNoticesTab> {
+  bool _importantOnly = false;
+
+  void _open(Notice n) {
+    final high = n.priority == 'HIGH';
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                if (high) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(20)),
+                    child: const Text('Important', style: TextStyle(color: Color(0xFFDC2626), fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Text(n.date, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+              ]),
+              const SizedBox(height: 12),
+              Text(n.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, height: 1.25)),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(n.message.isEmpty ? 'No more details.' : n.message, style: const TextStyle(fontSize: 15, height: 1.5, color: Colors.black87)),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+
+  /// "Today", "Yesterday", "3 days ago", else the date.
+  String _ago(DateTime d, DateTime today) {
+    final days = today.difference(d).inDays;
+    return days <= 0 ? 'Today' : days == 1 ? 'Yesterday' : days < 7 ? '$days days ago' : formatDMY(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = [...ref.watch(noticeProvider)]..sort((a, b) => parseDMY(b.date).compareTo(parseDMY(a.date)));
+    if (all.isEmpty) {
+      return const Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.campaign_outlined, size: 48, color: Colors.black26),
+          SizedBox(height: 12),
+          Text('No notices yet.', style: TextStyle(color: Colors.black54)),
+        ]),
+      );
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final important = all.where((n) => n.priority == 'HIGH').length;
+    final shown = _importantOnly ? all.where((n) => n.priority == 'HIGH').toList() : all;
+    final recent = shown.where((n) => today.difference(parseDMY(n.date)).inDays < 7).toList();
+    final older = shown.where((n) => today.difference(parseDMY(n.date)).inDays >= 7).toList();
+    const indigo = Color(0xFF4F46E5);
+    const red = Color(0xFFDC2626);
+
+    Widget chip(String label, bool on, VoidCallback tap) => ChoiceChip(
+          label: Text(label),
+          selected: on,
+          onSelected: (_) => tap(),
+          showCheckmark: false,
+          selectedColor: indigo,
+          backgroundColor: Colors.white,
+          side: BorderSide(color: on ? indigo : const Color(0xFFE4E7EF)),
+          labelStyle: TextStyle(color: on ? Colors.white : Colors.black87, fontWeight: FontWeight.w700, fontSize: 12.5),
+        );
+
+    Widget card(Notice n) {
+      final high = n.priority == 'HIGH';
+      final accent = high ? red : indigo;
+      final d = parseDMY(n.date);
+      final fresh = today.difference(d).inDays <= 2;
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: high ? red.withValues(alpha: 0.25) : const Color(0xFFE4E7EF)),
+          boxShadow: const [BoxShadow(color: Color(0x0D1B2133), blurRadius: 10, offset: Offset(0, 3))],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _open(n),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.11), borderRadius: BorderRadius.circular(13)),
+                  child: Icon(high ? Icons.error_outline_rounded : Icons.notifications_none_rounded, color: accent, size: 23),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(n.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, height: 1.25)),
+                      if (n.message.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(n.message, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.4, color: Color(0xFF6B7285))),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFF8A90A2)),
+                        const SizedBox(width: 4),
+                        Text(_ago(d, today), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF8A90A2))),
+                        if (high) ...[
+                          const SizedBox(width: 8),
+                          Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: red.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)), child: const Text('Important', style: TextStyle(color: red, fontSize: 10.5, fontWeight: FontWeight.w800))),
+                        ],
+                        if (fresh) ...[
+                          const SizedBox(width: 6),
+                          Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: indigo, borderRadius: BorderRadius.circular(10)), child: const Text('NEW', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.5))),
+                        ],
+                      ]),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget header(String t) => Padding(padding: const EdgeInsets.fromLTRB(2, 6, 2, 8), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF6B7285))));
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      children: [
+        if (important > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Row(children: [
+              chip('All · ${all.length}', !_importantOnly, () => setState(() => _importantOnly = false)),
+              const SizedBox(width: 8),
+              chip('Important · $important', _importantOnly, () => setState(() => _importantOnly = true)),
+            ]),
+          ),
+        if (recent.isNotEmpty) ...[header('This week'), for (final n in recent) card(n)],
+        if (older.isNotEmpty) ...[header('Earlier'), for (final n in older) card(n)],
+      ],
     );
   }
 }
@@ -1046,26 +1063,11 @@ class _ParentProfileTabState extends ConsumerState<_ParentProfileTab> {
     );
   }
 
-  void _confirmLogout() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('You will need to sign in again to access the app.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              clearSession();
-              ref.read(currentUserProvider.notifier).state = null;
-              context.go('/login');
-            },
-            child: const Text('Log out', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _confirmLogout() async {
+    if (!await confirmLogout(context) || !mounted) return;
+    clearSession();
+    ref.read(currentUserProvider.notifier).state = null;
+    context.go('/login');
   }
 
   @override
@@ -1094,9 +1096,7 @@ class _ParentProfileTabState extends ConsumerState<_ParentProfileTab> {
         const SizedBox(height: 10),
         Material(
           color: Colors.white,
-          elevation: 1.5,
-          shadowColor: Colors.black26,
-          borderRadius: BorderRadius.circular(14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE4E7EF))),
           child: Column(
             children: [
               _ProfileOptionTile(
@@ -1104,6 +1104,16 @@ class _ParentProfileTabState extends ConsumerState<_ParentProfileTab> {
                 title: 'Report Card',
                 subtitle: 'Attendance, marks & teacher remarks',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportCardScreen(student: kMyChild))),
+              ),
+              const Divider(height: 1, indent: 56),
+              _ProfileOptionTile(
+                icon: Icons.lock_outline,
+                title: 'Change password',
+                subtitle: 'Choose a new password',
+                onTap: () async {
+                  final done = await chooseOwnPassword(context);
+                  if (done != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password changed')));
+                },
               ),
               const Divider(height: 1, indent: 56),
               _ProfileOptionTile(
@@ -1126,8 +1136,6 @@ class _ParentProfileTabState extends ConsumerState<_ParentProfileTab> {
         Material(
           color: Colors.redAccent,
           borderRadius: BorderRadius.circular(14),
-          elevation: 2,
-          shadowColor: Colors.redAccent.withValues(alpha: 0.4),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: _confirmLogout,

@@ -230,6 +230,7 @@ Notice _noticeFromJson(Map<String, dynamic> j) {
     title: j['title'] as String,
     message: j['message'] as String? ?? '',
     date: formatDMY(DateTime.parse(j['date'] as String)),
+    priority: j['priority'] as String? ?? 'NORMAL',
   );
 }
 

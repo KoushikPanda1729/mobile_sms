@@ -1,3 +1,5 @@
+import '../../widgets/app_bottom_bar.dart';
+import '../change_password_dialog.dart';
 import '../../data/school_repository.dart';
 import '../../data/session.dart';
 import 'package:flutter/material.dart';
@@ -116,37 +118,7 @@ class _TeacherShellState extends ConsumerState<TeacherShell> {
             ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.event_available_outlined),
-            selectedIcon: Icon(Icons.event_available),
-            label: 'Attendance',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: 'Homework',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.campaign_outlined),
-            selectedIcon: Icon(Icons.campaign),
-            label: 'Notices',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
-      ),
+      bottomNavigationBar: AppBottomBar(index: _index, onChanged: (i) => setState(() => _index = i)),
     );
   }
 }
@@ -179,9 +151,10 @@ class _TeacherHomeTab extends ConsumerWidget {
           name: name,
           chips: ['$kClassName - $kSection', isClassTeacher ? 'Class teacher' : 'Subject teacher'],
           stats: [
-            bannerStat(Icons.groups_outlined, 'Students', '${kStudents.length}'),
-            bannerStat(Icons.menu_book_outlined, 'Homework', '${homework.length}'),
-            bannerStat(Icons.campaign_outlined, 'Notices', '${notices.length}'),
+            bannerStat(Icons.groups_outlined, 'Students', '${kStudents.length}', tone: 0, onTap: () => onOpenTab(1)),
+            bannerStat(Icons.schedule_outlined, 'Classes today', '${periods.length}', tone: 1),
+            bannerStat(Icons.menu_book_outlined, 'Homework', '${homework.length}', tone: 2, onTap: () => onOpenTab(2)),
+            bannerStat(Icons.campaign_outlined, 'Notices', '${notices.length}', tone: 3, onTap: () => onOpenTab(3)),
           ],
         ),
         Padding(
@@ -293,37 +266,11 @@ class _TeacherProfileTabState extends ConsumerState<_TeacherProfileTab> {
     );
   }
 
-  void _confirmLogout() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text(
-          'You will need to sign in again to access the app.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              clearSession();
-              ref.read(currentUserProvider.notifier).state = null;
-              context.go('/login');
-            },
-            child: const Text(
-              'Log out',
-              style: TextStyle(
-                color: Colors.redAccent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _confirmLogout() async {
+    if (!await confirmLogout(context) || !mounted) return;
+    clearSession();
+    ref.read(currentUserProvider.notifier).state = null;
+    context.go('/login');
   }
 
   @override
@@ -374,13 +321,7 @@ class _TeacherProfileTabState extends ConsumerState<_TeacherProfileTab> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            border: Border.all(color: const Color(0xFFE4E7EF)),
           ),
           child: ListTile(
             leading: Container(
@@ -403,11 +344,19 @@ class _TeacherProfileTabState extends ConsumerState<_TeacherProfileTab> {
         const SizedBox(height: 10),
         Material(
           color: Colors.white,
-          elevation: 1.5,
-          shadowColor: Colors.black26,
-          borderRadius: BorderRadius.circular(14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE4E7EF))),
           child: Column(
             children: [
+              _ProfileOptionTile(
+                icon: Icons.lock_outline,
+                title: 'Change password',
+                subtitle: 'Choose a new password',
+                onTap: () async {
+                  final done = await chooseOwnPassword(context);
+                  if (done != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password changed')));
+                },
+              ),
+              const Divider(height: 1, indent: 56),
               _ProfileOptionTile(
                 icon: Icons.help_outline,
                 title: 'Help & Support',
@@ -434,8 +383,6 @@ class _TeacherProfileTabState extends ConsumerState<_TeacherProfileTab> {
         Material(
           color: Colors.redAccent,
           borderRadius: BorderRadius.circular(14),
-          elevation: 2,
-          shadowColor: Colors.redAccent.withValues(alpha: 0.4),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: _confirmLogout,

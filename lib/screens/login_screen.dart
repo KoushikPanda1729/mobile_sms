@@ -7,7 +7,7 @@ import '../data/school_repository.dart';
 import '../data/session.dart';
 import '../models/models.dart';
 import '../providers/providers.dart';
-import 'register_screen.dart';
+import 'change_password_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -49,6 +49,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         throw ApiException('That account is not a teacher login.');
       }
       ApiClient.instance.token = body['token'] as String;
+
+      // The school gave this password: choose your own before anything else works.
+      if (user['mustChangePassword'] == true) {
+        if (!mounted) return;
+        final chosen = await chooseOwnPassword(context, current: password);
+        if (chosen == null) {
+          ApiClient.instance.token = null;
+          return;
+        }
+      }
 
       final error = _role == Role.parent
           ? await loadParentSession(user['student'] as Map<String, dynamic>)
@@ -144,7 +154,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     TextField(
                       controller: _usernameController,
                       decoration: InputDecoration(
-                        labelText: 'Username',
+                        labelText: _role == Role.parent ? 'Admission number' : 'Phone number',
                         prefixIcon: const Icon(Icons.person_outline),
                         filled: true,
                         fillColor: const Color(0xFFF6F7F5),
@@ -179,19 +189,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     Center(
-                      child: TextButton(
-                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),
-                        child: RichText(
-                          text: TextSpan(
-                            style: const TextStyle(color: Colors.black54, fontSize: 13),
-                            children: [
-                              const TextSpan(text: "New here? "),
-                              TextSpan(text: 'Create an account', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ),
+                      child: Text(
+                        _role == Role.parent
+                            ? "No account? Ask the school office. Username is your child's admission number."
+                            : 'No account? Ask the school office. Username is your phone number.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.black54, fontSize: 13),
                       ),
                     ),
                     const SizedBox(height: 40),

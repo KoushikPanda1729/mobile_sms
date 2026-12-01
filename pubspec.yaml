@@ -67,6 +67,7 @@ flutter:
   assets:
     - assets/logo.png
     - assets/notice_banner.jpg
+    - assets/doc/
     - .env
 
   fonts:

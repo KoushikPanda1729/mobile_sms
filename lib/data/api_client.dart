@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
@@ -18,7 +20,11 @@ class ApiClient {
 
   String? token;
 
-  String get baseUrl => dotenv.env['API_BASE_URL'] ?? 'http://localhost:4000';
+  /// The Android emulator cannot reach the Mac as "localhost" (that is the emulator itself): 10.0.2.2 is the Mac.
+  String get baseUrl {
+    final url = dotenv.env['API_BASE_URL'] ?? 'http://localhost:4000';
+    return !kIsWeb && Platform.isAndroid ? url.replaceFirst('//localhost', '//10.0.2.2') : url;
+  }
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
